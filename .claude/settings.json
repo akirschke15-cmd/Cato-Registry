@@ -1,0 +1,163 @@
+{
+  "version": "4.0.0",
+  "boilerMode": "${BOILER_MODE:-strict}",
+  "agents": {
+    "searchPaths": ["./agents", "./skills", "./hooks"],
+    "requirementConformance": true,
+    "hookExecution": "mandatory"
+  },
+  "agentDefinitions": {
+    "agent-router": {
+      "description": "Intent parsing and task routing",
+      "path": "./agents/agent-router.js",
+      "requiredReads": ["CLAUDE.md", "./.claude/project-preferences.md"],
+      "allowedActions": ["route", "queue-task", "check-conformance"]
+    },
+    "requirements-agent": {
+      "description": "Clarification, acceptance criteria, scope verification",
+      "path": "./agents/requirements-agent.js",
+      "model": "claude-opus",
+      "temperature": 0.3,
+      "requiredReads": ["CLAUDE.md", "01-ARCHITECTURE.md"],
+      "allowedActions": ["clarify", "define-acceptance-criteria", "validate-scope"]
+    },
+    "implementation-agent": {
+      "description": "Code, infrastructure, schema changes",
+      "path": "./agents/implementation-agent.js",
+      "model": "claude-haiku",
+      "temperature": 0.1,
+      "requiredReads": ["CLAUDE.md", "01-ARCHITECTURE.md", "02-DATABASE-SCHEMA.md", "03-API-SPECIFICATION.md", "04-FRONTEND-ARCHITECTURE.md"],
+      "allowedActions": ["create-code", "modify-code", "create-migration", "execute-task"]
+    },
+    "validation-agent": {
+      "description": "Acceptance criteria check, conformance audit, sign-off",
+      "path": "./agents/validation-agent.js",
+      "model": "claude-opus",
+      "temperature": 0.2,
+      "requiredReads": ["CLAUDE.md", "./.claude/project-preferences.md"],
+      "allowedActions": ["validate-acceptance-criteria", "audit-conformance", "sign-off", "reject-task"]
+    },
+    "documentation-agent": {
+      "description": "Design docs, decision records, runbooks",
+      "path": "./agents/documentation-agent.js",
+      "model": "claude-haiku",
+      "temperature": 0.1,
+      "requiredReads": ["CLAUDE.md"],
+      "allowedActions": ["create-design-doc", "create-decision-record", "create-runbook"]
+    },
+    "integration-agent": {
+      "description": "External service connections, API clients, webhooks",
+      "path": "./agents/integration-agent.js",
+      "model": "claude-opus",
+      "temperature": 0.2,
+      "requiredReads": ["CLAUDE.md", "05-INTEGRATION-PATTERNS.md", "06-SECURITY-REQUIREMENTS.md"],
+      "allowedActions": ["create-client", "create-webhook", "create-integration-test"]
+    }
+  },
+  "hooks": {
+    "UserPromptSubmit": {
+      "handler": "./hooks/user-prompt-submit.js",
+      "required": true,
+      "order": 1,
+      "description": "Parse intent -> extract requirements -> check task queue -> route to agent"
+    },
+    "PostToolUse": {
+      "handler": "./hooks/post-tool-use.js",
+      "required": true,
+      "order": 2,
+      "description": "Validate output -> check conformance -> update audit log"
+    },
+    "SubagentStart": {
+      "handler": "./hooks/subagent-start.js",
+      "required": true,
+      "order": 3,
+      "description": "Verify agent reads CLAUDE.md -> confirm scope -> check frozen files"
+    },
+    "SubagentStop": {
+      "handler": "./hooks/subagent-stop.js",
+      "required": true,
+      "order": 4,
+      "description": "Collect outcomes -> run conformance validator -> log decisions"
+    },
+    "TaskCompleted": {
+      "handler": "./hooks/task-completed.js",
+      "required": true,
+      "order": 5,
+      "description": "Validate against requirement -> update status -> mark frozen files"
+    },
+    "TeammateIdle": {
+      "handler": "./hooks/teammate-idle.js",
+      "required": false,
+      "order": 6,
+      "description": "Alert if task queue has pending items -> offer clarification"
+    }
+  },
+  "allowedCreations": [
+    "./agents/**/*.js",
+    "./hooks/**/*.js",
+    "./skills/**/*",
+    "./backend/**/*.py",
+    "./frontend/src/**/*.ts",
+    "./frontend/src/**/*.tsx",
+    "./frontend/src/**/*.css",
+    "./tests/**/*.py",
+    "./tests/**/*.ts",
+    "./db/migrations/**/*.sql",
+    "./db/migrations/**/*.py",
+    "./integrations/**/*.py",
+    "./infrastructure/**/*.tf",
+    "./infrastructure/**/*.py",
+    "./docs/01-ARCHITECTURE.md",
+    "./docs/02-DATABASE-SCHEMA.md",
+    "./docs/03-API-SPECIFICATION.md",
+    "./docs/04-FRONTEND-ARCHITECTURE.md",
+    "./docs/05-INTEGRATION-PATTERNS.md",
+    "./docs/06-SECURITY-REQUIREMENTS.md",
+    "./docs/07-PERFORMANCE-TARGETS.md",
+    "./docs/08-TESTING-STRATEGY.md",
+    "./docs/09-DEPLOYMENT-PROCESS.md",
+    "./docs/10-INCIDENT-RESPONSE.md",
+    "./docs/DECISION-RECORDS/*.md"
+  ],
+  "frozenFiles": [
+    "./CLAUDE.md",
+    "./.claude/settings.json",
+    "./.claude/project-preferences.md",
+    "./.claude-plugin/plugin.json",
+    "./package.json",
+    "./.gitignore"
+  ],
+  "conformanceRules": {
+    "requireAcceptanceCriteria": true,
+    "requireDesignDocReference": true,
+    "requireAuditTrail": true,
+    "requireVerticalSlice": true,
+    "blockPartialFeatures": true,
+    "blockMockData": true,
+    "blockImplicitDeferral": true,
+    "validateBeforeCompletion": true
+  },
+  "taskQueue": {
+    "enabled": true,
+    "location": "./.task-queue.json",
+    "enforceInStrictMode": true,
+    "enforceInLeanMode": false
+  },
+  "skillActivation": [
+    "requirement-validator",
+    "conformance-auditor",
+    "frozen-file-protector",
+    "design-doc-validator",
+    "task-queue-checker",
+    "audit-logger"
+  ],
+  "environment": {
+    "NODE_ENV": "production",
+    "BOILER_MODE": "strict",
+    "REQUIRE_CONFORMANCE": "true",
+    "AUDIT_LOG_PATH": "./.audit-logs/",
+    "DATABASE_URL": "${DATABASE_URL}",
+    "AWS_REGION": "us-east-1",
+    "CLAUDE_API_KEY": "${CLAUDE_API_KEY}"
+  }
+}

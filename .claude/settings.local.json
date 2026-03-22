@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Claude_Preview__preview_start",
+      "Bash(npx tsc:*)",
+      "Bash(python -c \"import hmac, hashlib; print\\(hmac.new\\(b''key'', b''msg'', hashlib.sha256\\).hexdigest\\(\\)\\)\")",
+      "Bash(npx vitest:*)",
+      "Bash(python -m pytest tests/test_email_inbound.py tests/test_jira_client.py tests/test_integrations_api.py -v)",
+      "Bash(python -m pytest tests/test_slack_bot.py -v)",
+      "Bash(python -m pytest tests/ -v --tb=short)",
+      "Bash(python -m pytest tests/test_export_service.py tests/test_trends_api.py -v)",
+      "Bash(python -m pytest tests/test_digest_service.py tests/test_dependency_analyzer.py -v)",
+      "Bash(python -m pytest tests/test_trends_api.py -v)",
+      "Bash(python -m pytest tests/ -v)",
+      "Bash(python -m pytest tests/ --tb=short)",
+      "Bash(python -m pytest tests/test_auth.py tests/test_integrations_api.py tests/test_slack_bot.py -v --tb=long)",
+      "Bash(python -m pytest tests/test_auth.py::test_dev_login_rejected_when_not_debug tests/test_integrations_api.py::test_email_inbound_accepts_valid_payload tests/test_integrations_api.py::test_email_inbound_returns_parsed_workstream tests/test_integrations_api.py::test_email_inbound_returns_sender tests/test_integrations_api.py::test_email_inbound_returns_required_keys tests/test_integrations_api.py::test_email_inbound_rejects_missing_sender tests/test_integrations_api.py::test_email_inbound_no_auth_required tests/test_slack_bot.py::TestSlackEventsEndpoint::test_health_endpoint_returns_200 tests/test_slack_bot.py::TestSlackEventsEndpoint::test_health_response_includes_slack_enabled_key -v --tb=short)",
+      "Bash(find /c/Users/Akirs/Projects/Waypoint-Visibility-Dashboard/backend/app /c/Users/Akirs/Projects/Waypoint-Visibility-Dashboard/frontend/src -type f -name *.py -o -name *.ts -o -name *.tsx)"
+    ]
+  }
+}

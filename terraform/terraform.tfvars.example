@@ -1,0 +1,52 @@
+# ─────────────────────────────────────────────
+# terraform.tfvars.example
+#
+# Copy this file to terraform.tfvars (or terraform-<env>.tfvars) and fill in
+# the values for your target environment. Never commit terraform.tfvars to git
+# if it contains real VPC IDs or account-specific values.
+# ─────────────────────────────────────────────
+
+# ── Environment ─────────────────────────────
+environment = "dev"   # dev | staging | prod
+aws_region  = "us-east-1"
+
+# ── Networking ───────────────────────────────
+# Replace with actual VPC and subnet IDs from your AWS account.
+# VPC must have DNS resolution and DNS hostnames enabled.
+vpc_id = "vpc-0123456789abcdef0"
+
+# Two private subnets (different AZs) for ECS tasks, RDS, and ElastiCache
+private_subnet_ids = [
+  "subnet-0123456789abcdef1",
+  "subnet-0123456789abcdef2",
+]
+
+# Two public subnets (different AZs) for the Application Load Balancer
+public_subnet_ids = [
+  "subnet-0123456789abcdef3",
+  "subnet-0123456789abcdef4",
+]
+
+# ── Database ─────────────────────────────────
+db_instance_class = "db.t3.micro"   # dev; use db.t3.medium for prod
+db_name           = "waypoint_db"
+db_username       = "waypoint_admin"
+# Password is managed by RDS/Secrets Manager — not set here
+
+# ── ECS Compute ──────────────────────────────
+ecs_cpu    = 512    # 0.5 vCPU; increase to 1024 for prod
+ecs_memory = 1024   # MiB; increase to 2048 for prod
+
+# ── Container Image ──────────────────────────
+# Set to the Git SHA or semantic version of the image you want to deploy.
+container_image_tag = "latest"
+
+# ECR repository URL — get this after running `terraform apply` on the ECR stack,
+# or copy from the AWS Console.
+ecr_repository_url = "123456789012.dkr.ecr.us-east-1.amazonaws.com/waypoint-backend"
+
+# ── Domain (optional) ────────────────────────
+# Leave empty to use the default CloudFront domain and ALB DNS name.
+# Set to your custom domain when you have an ACM certificate issued and DNS ready.
+domain_name = ""
+# domain_name = "waypoint.swa.com"
