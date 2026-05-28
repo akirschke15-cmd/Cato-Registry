@@ -77,7 +77,12 @@ async def github_callback(
     token = SessionSerializer(get_settings().session_secret).serialize({"uid": str(user.id)})
     resp = RedirectResponse(url="/", status_code=302)
     resp.set_cookie(
-        "session", token, httponly=True, samesite="lax", secure=False, max_age=60 * 60 * 24 * 30
+        "session",
+        token,
+        httponly=True,
+        samesite="lax",
+        secure=get_settings().cookie_secure,
+        max_age=60 * 60 * 24 * 30,
     )
     return resp
 

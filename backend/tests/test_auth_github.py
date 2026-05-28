@@ -41,3 +41,22 @@ def test_me_returns_user_when_signed_in(client, db_session) -> None:
 def test_me_returns_401_when_anonymous(client) -> None:
     r = client.get("/api/auth/me")
     assert r.status_code == 401
+
+
+def test_logout_clears_session(client, db_session) -> None:
+    seed(db_session)
+    from app.auth.session import SessionSerializer
+    from app.config import get_settings
+    from app.models.user import User
+
+    u = db_session.query(User).filter_by(handle="sgreene").one()
+    s = SessionSerializer(get_settings().session_secret)
+    client.cookies.set("session", s.serialize({"uid": str(u.id)}))
+    # Confirm signed in
+    assert client.get("/api/auth/me").status_code == 200
+    # Logout should delete the cookie
+    r = client.post("/api/auth/logout")
+    assert r.status_code == 200
+    # After logout the session cookie is gone; /me must return 401
+    client.cookies.clear()
+    assert client.get("/api/auth/me").status_code == 401

@@ -1,15 +1,17 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { Footer } from "./components/Footer";
 import { Header } from "./components/Header";
+import { LoadingState } from "./components/LoadingState";
 import { ToastHost } from "./components/Toast";
-import { AssetDetail } from "./pages/AssetDetail";
-import { Catalog } from "./pages/Catalog";
-import { Dashboard } from "./pages/Dashboard";
-import { Home } from "./pages/Home";
-import { Login } from "./pages/Login";
-import { MyAssets } from "./pages/MyAssets";
-import { Publish } from "./pages/Publish";
+
+const Home = lazy(() => import("./pages/Home").then((m) => ({ default: m.Home })));
+const Catalog = lazy(() => import("./pages/Catalog").then((m) => ({ default: m.Catalog })));
+const AssetDetail = lazy(() => import("./pages/AssetDetail").then((m) => ({ default: m.AssetDetail })));
+const Login = lazy(() => import("./pages/Login").then((m) => ({ default: m.Login })));
+const Publish = lazy(() => import("./pages/Publish").then((m) => ({ default: m.Publish })));
+const MyAssets = lazy(() => import("./pages/MyAssets").then((m) => ({ default: m.MyAssets })));
+const Dashboard = lazy(() => import("./pages/Dashboard").then((m) => ({ default: m.Dashboard })));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -49,17 +51,19 @@ export default function App() {
       <ScrollToTop />
       <Header />
       <main>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/catalog" element={<Catalog />} />
-          <Route path="/asset/:slug" element={<AssetDetail />} />
-          <Route path="/tag/:tag" element={<TagRedirect />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/publish" element={<Publish />} />
-          <Route path="/my-assets" element={<MyAssets />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="*" element={<ComingNext />} />
-        </Routes>
+        <Suspense fallback={<LoadingState label="Loading page…" />}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/catalog" element={<Catalog />} />
+            <Route path="/asset/:slug" element={<AssetDetail />} />
+            <Route path="/tag/:tag" element={<TagRedirect />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/publish" element={<Publish />} />
+            <Route path="/my-assets" element={<MyAssets />} />
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="*" element={<ComingNext />} />
+          </Routes>
+        </Suspense>
       </main>
       <Footer />
     </ToastHost>

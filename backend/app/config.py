@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     log_level: str = "info"
     version: str = "0.1.0"
+    cookie_secure: bool = False  # set to true in production over HTTPS
 
 
 @lru_cache

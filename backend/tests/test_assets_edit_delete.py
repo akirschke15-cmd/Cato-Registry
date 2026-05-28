@@ -37,3 +37,16 @@ def test_delete_succeeds_for_owner(client, db_session) -> None:
     r = client.delete("/api/assets/policy-brief-drafter")
     assert r.status_code == 204
     assert db_session.query(Asset).filter_by(slug="policy-brief-drafter").one_or_none() is None
+
+
+def test_delete_forbidden_for_non_owner(client, db_session) -> None:
+    _sign_in_as(client, db_session, "mtorres")  # not the owner of policy-brief-drafter
+    r = client.delete("/api/assets/policy-brief-drafter")
+    assert r.status_code == 403
+
+
+def test_admin_can_delete_anyone(client, db_session) -> None:
+    _sign_in_as(client, db_session, "arutland")  # admin
+    r = client.delete("/api/assets/policy-brief-drafter")
+    assert r.status_code == 204
+    assert db_session.query(Asset).filter_by(slug="policy-brief-drafter").one_or_none() is None

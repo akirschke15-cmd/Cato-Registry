@@ -37,3 +37,12 @@ def test_list_sort_installs_orders_desc(client, db_session) -> None:
     body = r.json()
     counts = [it["installs30"] for it in body["items"]]
     assert counts == sorted(counts, reverse=True)
+
+
+def test_list_sort_updated_orders_desc(client, db_session) -> None:
+    seed(db_session)
+    r = client.get("/api/assets?sort=updated&limit=10")
+    assert r.status_code == 200
+    body = r.json()
+    updated_ats = [it["updated_at"] for it in body["items"]]
+    assert updated_ats == sorted(updated_ats, reverse=True)

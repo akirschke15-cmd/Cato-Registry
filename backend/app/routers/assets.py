@@ -4,12 +4,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import current_user
-from app.db import get_db
+from app.db import SessionLocal, get_db
 from app.models.asset import Asset
 from app.models.enums import AssetType, Category, UserRole
 from app.models.user import User
 from app.repositories.assets import (
     AssetFilter,
+    attach_counts,
     create_asset,
     delete_asset,
     get_asset_by_slug,
@@ -24,18 +25,26 @@ from app.services.github_sync import sync_from_github
 router = APIRouter(prefix="/assets", tags=["assets"])
 
 
-async def _write_summary(slug: str, name: str, summary: str, readme: str, db: Session) -> None:
-    # Runs as a background task after the publish response is sent.
-    # Receives the same session as the request so the in-memory test DB is shared.
+async def _write_summary(slug: str, name: str, summary: str, readme: str) -> None:
+    """Background task: generate and persist an AI summary for the published asset.
+
+    Opens a fresh session via SessionLocal so the task is decoupled from the
+    request lifecycle. A transient error or missing API key must not crash the
+    worker — the caller must not rely on this completing synchronously.
+    """
     try:
         text = await summarize_asset(name=name, summary=summary, readme=readme)
+    except Exception:
+        # A missing API key or transient Anthropic error must not crash the worker.
+        return
+    db = SessionLocal()
+    try:
         asset = db.scalar(select(Asset).where(Asset.slug == slug))
         if asset is not None:
             asset.ai_summary = text
             db.commit()
-    except Exception:
-        # A missing API key or transient error must not crash the worker process.
-        pass
+    finally:
+        db.close()
 
 
 @router.get("", response_model=Page[AssetSummaryOut], response_model_by_alias=True)
@@ -87,7 +96,7 @@ def publish(
         if str(e) == "slug_taken":
             raise HTTPException(409, "slug_taken") from e
         raise
-    background.add_task(_write_summary, a.slug, a.name, a.summary, a.description_markdown, db)
+    background.add_task(_write_summary, a.slug, a.name, a.summary, a.description_markdown)
     return AssetOut.model_validate(a)
 
 
@@ -111,8 +120,6 @@ async def sync(
     a.size = f"~{result['size_kb']} KB"
     db.commit()
     db.refresh(a)
-    from app.repositories.assets import attach_counts
-
     attach_counts(db, [a])
     return AssetOut.model_validate(a)
 

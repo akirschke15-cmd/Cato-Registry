@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -30,30 +30,30 @@ class AssetFilter:
 
 
 def attach_counts(session: Session, assets: list[Asset]) -> None:
-    """Attach installs_30d and installs_all onto each asset in-place."""
+    """Attach installs_30d and installs_all onto each asset in-place.
+
+    Single round-trip: one GROUP BY query returns both the 30-day count and the
+    all-time count per asset using a conditional COUNT. SQLite supports case()
+    and count(), so this works in both dev and production.
+    """
     if not assets:
         return
     cutoff = datetime.now(UTC) - timedelta(days=30)
     ids = [a.id for a in assets]
-    rows_30: dict[Any, int] = {
-        row[0]: row[1]
-        for row in session.execute(
-            select(InstallEvent.asset_id, func.count(InstallEvent.id))
-            .where(InstallEvent.asset_id.in_(ids), InstallEvent.occurred_at >= cutoff)
-            .group_by(InstallEvent.asset_id)
-        ).all()
-    }
-    rows_all: dict[Any, int] = {
-        row[0]: row[1]
-        for row in session.execute(
-            select(InstallEvent.asset_id, func.count(InstallEvent.id))
-            .where(InstallEvent.asset_id.in_(ids))
-            .group_by(InstallEvent.asset_id)
-        ).all()
-    }
+    rows = session.execute(
+        select(
+            InstallEvent.asset_id,
+            func.count(case((InstallEvent.occurred_at >= cutoff, 1))).label("c30"),
+            func.count().label("c_all"),
+        )
+        .where(InstallEvent.asset_id.in_(ids))
+        .group_by(InstallEvent.asset_id)
+    ).all()
+    counts: dict[Any, tuple[int, int]] = {row[0]: (int(row[1]), int(row[2])) for row in rows}
     for a in assets:
-        a.installs_30d = int(rows_30.get(a.id, 0))  # type: ignore[attr-defined]
-        a.installs_all = int(rows_all.get(a.id, 0))  # type: ignore[attr-defined]
+        c30, c_all = counts.get(a.id, (0, 0))
+        a.installs_30d = c30  # type: ignore[attr-defined]
+        a.installs_all = c_all  # type: ignore[attr-defined]
 
 
 def slugify(value: str) -> str:

@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.models.asset import Asset
 from app.repositories.users import get_user_by_handle, list_users
 from app.schemas.asset import AuthorOut
 from app.schemas.stats import AuthorDetailOut
@@ -19,9 +21,7 @@ def get_author(handle: str, db: Session = Depends(get_db)) -> AuthorDetailOut:  
     user = get_user_by_handle(db, handle)
     if user is None:
         raise HTTPException(404, "Author not found")
-    from app.models.asset import Asset
-
-    count = db.query(Asset).filter_by(author_id=user.id).count()
+    count = db.scalar(select(func.count(Asset.id)).where(Asset.author_id == user.id)) or 0
     return AuthorDetailOut(
         handle=user.handle,
         name=user.display_name,

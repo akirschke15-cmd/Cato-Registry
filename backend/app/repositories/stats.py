@@ -8,6 +8,7 @@ from app.models.asset import Asset
 from app.models.install_event import InstallEvent
 from app.models.user import User
 from app.repositories.assets import attach_counts
+from app.schemas.asset import AuthorOut
 
 
 def _week_start(d: date) -> date:
@@ -15,34 +16,30 @@ def _week_start(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
 
-def _author_dict(user: User) -> dict[str, Any]:
-    """Serialize a User ORM object to the AuthorOut-compatible wire shape."""
-    return {
-        "handle": user.handle,
-        "name": user.display_name,
-        "role": user.bio or "",
-        "av": user.av,
-        "color": user.color,
-    }
-
-
 def home_totals(session: Session) -> dict[str, int]:
     cutoff = datetime.now(UTC) - timedelta(days=30)
-    assets = session.scalar(select(func.count(Asset.id))) or 0
-    publishers = session.scalar(select(func.count(User.id))) or 0
-    installs30 = (
-        session.scalar(
-            select(func.count(InstallEvent.id)).where(InstallEvent.occurred_at >= cutoff)
-        )
-        or 0
+
+    # Single round-trip for the three numeric aggregates using correlated subqueries.
+    # SQLite-portable: no window functions or CTEs required.
+    # On PostgreSQL, tag_count could also be pushed to SQL via unnest(); on SQLite
+    # there is no portable JSON-array-unnest, so we keep the Python set-build below.
+    asset_sub = select(func.count(Asset.id)).scalar_subquery()
+    publisher_sub = select(func.count(User.id)).scalar_subquery()
+    installs_sub = (
+        select(func.count(InstallEvent.id))
+        .where(InstallEvent.occurred_at >= cutoff)
+        .scalar_subquery()
     )
+    row = session.execute(select(asset_sub, publisher_sub, installs_sub)).one()
+    assets, publishers, installs30 = int(row[0] or 0), int(row[1] or 0), int(row[2] or 0)
+
     tag_count = len(
         {t for (tags,) in session.execute(select(Asset.tags)).all() for t in (tags or [])}
     )
     return {
-        "assets": int(assets),
-        "publishers": int(publishers),
-        "installs_30d": int(installs30),
+        "assets": assets,
+        "publishers": publishers,
+        "installs_30d": installs30,
         "tag_count": tag_count,
     }
 
@@ -86,7 +83,12 @@ def top_contributors(session: Session, limit: int = 6) -> list[dict[str, Any]]:
         .limit(limit)
     ).all()
     return [
-        {"author": row[0], "asset_count": int(row[1]), "installs_all": int(row[2])} for row in rows
+        {
+            "author": AuthorOut.model_validate(row[0]),
+            "asset_count": int(row[1]),
+            "installs_all": int(row[2]),
+        }
+        for row in rows
     ]
 
 
@@ -102,15 +104,13 @@ def _velocity_buckets(session: Session) -> list[dict[str, Any]]:
     """Return 12 weekly buckets (most-recent last), counting publish and update events per week."""
     today = datetime.now(UTC).date()
     bucket_start = _week_start(today) - timedelta(weeks=11)  # oldest of 12 weeks
+    cutoff = datetime(bucket_start.year, bucket_start.month, bucket_start.day, tzinfo=UTC)
 
-    assets = list(
-        session.scalars(
-            select(Asset).where(
-                Asset.updated_at
-                >= datetime(bucket_start.year, bucket_start.month, bucket_start.day, tzinfo=UTC)
-            )
-        ).all()
-    )
+    # Scalar projection: fetch only the two datetime columns, not full ORM rows.
+    # No JSON columns transferred; avoids instantiating Asset objects.
+    rows = session.execute(
+        select(Asset.created_at, Asset.updated_at).where(Asset.updated_at >= cutoff)
+    ).all()
 
     # Build a dict keyed by week-start ISO string for fast lookup.
     bucket_map: dict[str, dict[str, Any]] = {}
@@ -118,9 +118,9 @@ def _velocity_buckets(session: Session) -> list[dict[str, Any]]:
         ws = bucket_start + timedelta(weeks=i)
         bucket_map[ws.isoformat()] = {"week_start": ws.isoformat(), "publishes": 0, "updates": 0}
 
-    for a in assets:
-        created_date = a.created_at.date() if hasattr(a.created_at, "date") else a.created_at
-        updated_date = a.updated_at.date() if hasattr(a.updated_at, "date") else a.updated_at
+    for created_at, updated_at in rows:
+        created_date = created_at.date() if hasattr(created_at, "date") else created_at
+        updated_date = updated_at.date() if hasattr(updated_at, "date") else updated_at
 
         # Publish bucket
         ws_pub = _week_start(created_date).isoformat()
@@ -128,7 +128,7 @@ def _velocity_buckets(session: Session) -> list[dict[str, Any]]:
             bucket_map[ws_pub]["publishes"] += 1
 
         # Update bucket (only if updated_at differs from created_at)
-        if a.updated_at != a.created_at:
+        if updated_at != created_at:
             ws_upd = _week_start(updated_date).isoformat()
             if ws_upd in bucket_map:
                 bucket_map[ws_upd]["updates"] += 1
@@ -152,7 +152,7 @@ def _activity_feed(session: Session, limit: int = 25) -> list[dict[str, Any]]:
         result.append(
             {
                 "type": event_type,
-                "actor": _author_dict(a.author),
+                "actor": AuthorOut.model_validate(a.author).model_dump(by_alias=True),
                 "target_slug": a.slug,
                 "target_title": a.title,
                 "occurred_at": a.updated_at.isoformat(),
@@ -177,7 +177,7 @@ def dashboard_payload(session: Session) -> dict[str, Any]:
 
     contributors_out = [
         {
-            "author": _author_dict(c["author"]),
+            "author": c["author"].model_dump(by_alias=True),
             "asset_count": c["asset_count"],
             "installs_all": c["installs_all"],
         }
