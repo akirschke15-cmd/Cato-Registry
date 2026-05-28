@@ -30,6 +30,17 @@ Thumbs.db
 # Testing
 coverage/
 .nyc_output/
+.coverage
+.pytest_cache/
+htmlcov/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
 
 # Temporary
 tmp/
