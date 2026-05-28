@@ -92,3 +92,59 @@ export interface TagCount {
   tag: string;
   count: number;
 }
+
+// ---------------------------------------------------------------------------
+// Backend wire types — match the JSON returned by FastAPI (by_alias=True).
+// These coexist with the legacy Asset type (used by registry.ts) until B11.
+// ---------------------------------------------------------------------------
+
+export interface BackendAuthor {
+  handle: string;
+  /** display_name aliased to "name" by Pydantic */
+  name: string;
+  role: string;
+  av: string;
+  color: string;
+}
+
+/** Shape returned by GET /assets (AssetSummaryOut with by_alias). */
+export interface BackendAssetSummary {
+  slug: string;
+  name: string;
+  title: string;
+  summary: string;
+  ai_summary: string | null;
+  category: Category;
+  type: AssetType;
+  tags: string[];
+  author: BackendAuthor;
+  version: string;
+  github: string | null;
+  featured: boolean;
+  /** installs_30d aliased to "installs30" */
+  installs30: number;
+  updated_at: string; // ISO 8601 datetime
+  sparkline: number[];
+}
+
+/** Shape returned by GET /assets/{slug} (AssetOut with by_alias). */
+export interface BackendAsset extends BackendAssetSummary {
+  id: string;
+  /** description_markdown aliased to "readme" */
+  readme: string;
+  license: string;
+  language: string[];
+  size: string;
+  /** installs_all aliased to "installsAll" */
+  installsAll: number;
+  install: Record<string, unknown>;
+  source: string;
+  created_at: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}

@@ -1,9 +1,12 @@
-"""Shared Pydantic schema primitives reused across multiple schema modules."""
+from typing import Generic, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+T = TypeVar("T")
 
 
-class PaginationMeta(BaseModel):
-    total: int
-    page: int
-    limit: int
+class Page(BaseModel, Generic[T]):
+    items: list[T]
+    total: int = Field(..., ge=0)
+    limit: int = Field(..., ge=1, le=100)
+    offset: int = Field(..., ge=0)

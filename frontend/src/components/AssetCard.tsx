@@ -1,11 +1,13 @@
+import { formatDistanceToNow, parseISO } from "date-fns";
 import { Link } from "react-router-dom";
-import { TYPES } from "../data/registry";
-import type { Asset } from "../data/types";
+import { TYPES } from "../data/lookups";
+import type { BackendAssetSummary } from "../data/types";
 import { TypeMono } from "./TypeMono";
 
-export function AssetCard({ asset }: { asset: Asset }) {
+export function AssetCard({ asset }: { asset: BackendAssetSummary }) {
   const t = TYPES[asset.type];
   const cardStyle = { ["--accent" as string]: t.accent } as React.CSSProperties;
+  const updatedLabel = formatDistanceToNow(parseISO(asset.updated_at), { addSuffix: true });
   return (
     <Link to={`/asset/${asset.slug}`} className="asset-card" style={cardStyle}>
       <div className="ac-top">
@@ -27,7 +29,18 @@ export function AssetCard({ asset }: { asset: Asset }) {
       </div>
       <div>
         <h3 className="ac-title">{asset.title}</h3>
-        <p className="ac-summary">{asset.summary}</p>
+        <p className="ac-summary">
+          {asset.ai_summary ? (
+            <span>
+              <span aria-hidden="true" style={{ color: "var(--gold-2)", marginRight: 4 }}>
+                ✦
+              </span>
+              {asset.ai_summary}
+            </span>
+          ) : (
+            asset.summary
+          )}
+        </p>
       </div>
       <div className="ac-tags">
         {asset.tags.slice(0, 3).map((tg) => (
@@ -45,7 +58,7 @@ export function AssetCard({ asset }: { asset: Asset }) {
           {asset.author.handle}
         </span>
         <span className="installs">
-          {asset.installs30.toLocaleString()} installs · {asset.updated}
+          {asset.installs30.toLocaleString()} installs · {updatedLabel}
         </span>
       </div>
     </Link>

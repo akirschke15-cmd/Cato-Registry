@@ -1,54 +1,54 @@
-version: "3.9"
-
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: waypoint-postgres
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: waypoint_dev
+      POSTGRES_USER: cato
+      POSTGRES_PASSWORD: cato_dev
+      POSTGRES_DB: cato_registry
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-  redis:
-    image: redis:7-alpine
-    container_name: waypoint-redis
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: waypoint-backend
+    build: ./backend
+    depends_on:
+      - postgres
+    environment:
+      DATABASE_URL: postgresql+psycopg://cato:cato_dev@postgres:5432/cato_registry
+      SESSION_SECRET: dev-change-me-32-bytes-or-more-ok
+      CORS_ORIGINS: http://localhost:5173
+      # Set real GitHub OAuth app credentials to enable login locally.
+      GITHUB_CLIENT_ID: ""
+      GITHUB_CLIENT_SECRET: ""
     ports:
       - "8000:8000"
-    environment:
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/waypoint_dev
-      REDIS_URL: redis://redis:6379
-      LOG_LEVEL: DEBUG
-      DEBUG: "true"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+    command:
+      [
+        "uvicorn",
+        "app.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--reload",
+      ]
     volumes:
       - ./backend:/app
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    depends_on:
+      - backend
+    ports:
+      - "5173:5173"
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+    volumes:
+      - ./frontend:/app
+      # Preserve the container's node_modules; don't overwrite with host bind.
+      - /app/node_modules
 
 volumes:
   pgdata:

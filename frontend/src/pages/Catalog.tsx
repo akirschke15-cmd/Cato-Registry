@@ -2,9 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AssetCard } from "../components/AssetCard";
 import { AssetRow } from "../components/AssetRow";
+import { ErrorState } from "../components/ErrorState";
 import { Icon } from "../components/Icon";
-import { ASSETS, AUTHORS, CATEGORIES, TOP_TAGS, TYPES } from "../data/registry";
+import { LoadingState } from "../components/LoadingState";
+import { CATEGORIES, TYPES } from "../data/lookups";
 import type { AssetType, Category } from "../data/types";
+import { useAssets, useAuthors, useTopTags } from "../lib/queries";
 
 type CategoryFilter = "all" | Category;
 type SortKey = "relevance" | "newest" | "installs" | "updated";
@@ -38,39 +41,38 @@ export function Catalog() {
     setSort(initialSort);
   }, [initialQ, initialType, initialTag, initialSort]);
 
-  const all = ASSETS;
+  // Merge q + refine into one search string for the API
+  const combinedQ = [q, refine].filter(Boolean).join(" ").trim() || undefined;
 
-  const filtered = useMemo(() => {
-    let xs = all;
-    if (category !== "all") xs = xs.filter((a) => a.category === category);
-    if (types.size) xs = xs.filter((a) => types.has(a.type));
-    if (tags.size) xs = xs.filter((a) => a.tags.some((t) => tags.has(t)));
-    if (author) xs = xs.filter((a) => a.author.handle === author);
-    const allQ = (q + " " + refine).trim().toLowerCase();
-    if (allQ) {
-      const terms = allQ.split(/\s+/).filter(Boolean);
-      xs = xs.filter((a) => {
-        const hay = (
-          a.title +
-          " " +
-          a.name +
-          " " +
-          a.summary +
-          " " +
-          a.tags.join(" ") +
-          " " +
-          a.type
-        ).toLowerCase();
-        return terms.every((t) => hay.includes(t));
-      });
-    }
-    const sorted = [...xs];
-    if (sort === "newest") sorted.sort((a, b) => b.updated_iso.localeCompare(a.updated_iso));
-    else if (sort === "installs") sorted.sort((a, b) => b.installs30 - a.installs30);
-    else if (sort === "updated") sorted.sort((a, b) => b.updated_iso.localeCompare(a.updated_iso));
-    // 'relevance' = original order
-    return sorted;
-  }, [all, category, types, tags, author, q, refine, sort]);
+  const { data: resultsPage, isLoading, isError, error } = useAssets({
+    q: combinedQ,
+    type: types.size ? [...types] : undefined,
+    tag: tags.size ? [...tags] : undefined,
+    category: category !== "all" ? category : undefined,
+    author: author || undefined,
+    sort: sort !== "relevance" ? sort : undefined,
+    limit: 100,
+    offset: 0,
+  });
+
+  // Separate query for type-count sidebar (category-scoped, no other filters)
+  const { data: countPage } = useAssets({
+    category: category !== "all" ? category : undefined,
+    limit: 100,
+  });
+  const countItems = countPage?.items ?? [];
+
+  const { data: topTagsData } = useTopTags();
+  const topTags = topTagsData ?? [];
+
+  const { data: authorsData } = useAuthors();
+  const authorList = useMemo(
+    () => (authorsData ?? []).slice().sort((a, b) => a.handle.localeCompare(b.handle)),
+    [authorsData],
+  );
+
+  const filtered = resultsPage?.items ?? [];
+  const totalCount = resultsPage?.total ?? 0;
 
   const typesByCat = useMemo<AssetType[]>(() => {
     const allTypes = Object.keys(TYPES) as AssetType[];
@@ -79,7 +81,8 @@ export function Catalog() {
   }, [category]);
 
   const typeCount = (t: AssetType): number =>
-    all.filter((a) => a.type === t && (category === "all" || a.category === category)).length;
+    countItems.filter((a) => a.type === t).length;
+
   const toggleType = (t: AssetType) =>
     setTypes((s) => {
       const n = new Set(s);
@@ -106,13 +109,18 @@ export function Catalog() {
     navigate("/catalog");
   };
 
-  const displayTags = showAllTags ? TOP_TAGS : TOP_TAGS.slice(0, 16);
-  const authorList = useMemo(
-    () => Object.values(AUTHORS).sort((a, b) => a.handle.localeCompare(b.handle)),
-    [],
-  );
+  const displayTags = showAllTags ? topTags : topTags.slice(0, 16);
 
   const hasFilters = !!q || category !== "all" || types.size > 0 || tags.size > 0 || !!author;
+
+  // Category counts from the count query (no other filters applied)
+  const allCount = countPage?.total ?? 0;
+  const catCount = (c: Category) => countItems.filter((a) => a.category === c).length;
+
+  if (isError) {
+    const msg = error instanceof Error ? error.message : "Unknown error";
+    return <ErrorState message={msg} />;
+  }
 
   return (
     <div className="container" style={{ marginTop: 36, marginBottom: 60 }}>
@@ -163,7 +171,7 @@ export function Catalog() {
               />
               {c === "all" ? "All" : CATEGORIES[c].label}
               <span className="count">
-                {c === "all" ? all.length : all.filter((a) => a.category === c).length}
+                {c === "all" ? allCount : catCount(c as Category)}
               </span>
             </label>
           ))}
@@ -191,7 +199,7 @@ export function Catalog() {
               </button>
             ))}
           </div>
-          {TOP_TAGS.length > 16 && (
+          {topTags.length > 16 && (
             <button
               onClick={() => setShowAllTags((v) => !v)}
               style={{
@@ -207,7 +215,7 @@ export function Catalog() {
                 textTransform: "uppercase",
               }}
             >
-              {showAllTags ? "Show fewer" : `Show all ${TOP_TAGS.length}`}
+              {showAllTags ? "Show fewer" : `Show all ${topTags.length}`}
             </button>
           )}
 
@@ -248,7 +256,7 @@ export function Catalog() {
         <div>
           <div className="catalog-head">
             <div className="count">
-              <em>{filtered.length}</em> result{filtered.length === 1 ? "" : "s"}
+              <em>{isLoading ? "…" : totalCount}</em> result{totalCount === 1 ? "" : "s"}
             </div>
             <div className="view-toggle">
               <button className={view === "grid" ? "active" : ""} onClick={() => setView("grid")}>
@@ -290,7 +298,9 @@ export function Catalog() {
             </div>
           )}
 
-          {filtered.length === 0 ? (
+          {isLoading ? (
+            <LoadingState label="Fetching assets…" />
+          ) : filtered.length === 0 ? (
             <div
               style={{
                 padding: "80px 40px",
@@ -329,7 +339,7 @@ export function Catalog() {
             </div>
           )}
 
-          {filtered.length > 0 && filtered.length >= 12 && (
+          {!isLoading && filtered.length > 0 && filtered.length >= 12 && (
             <div style={{ textAlign: "center", marginTop: 32 }}>
               <button className="btn btn-ghost">Load more</button>
             </div>

@@ -1,5 +1,6 @@
 import { useRef, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useCurrentUser, useLogout } from "../lib/auth";
 import { Icon } from "./Icon";
 
 export function Header() {
@@ -8,6 +9,8 @@ export function Header() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const currentQ = searchParams.get("q") || "";
+  const { data: user } = useCurrentUser();
+  const logout = useLogout();
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -51,7 +54,15 @@ export function Header() {
           </form>
         </div>
         <div className="header-right">
-          <button className="signin-btn">Sign in</button>
+          {user ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Link to="/publish" className="btn btn-ghost btn-sm">Publish</Link>
+              <Link to="/my-assets" className="btn btn-ghost btn-sm">My assets</Link>
+              <button className="btn btn-ghost btn-sm" onClick={logout}>Sign out</button>
+            </div>
+          ) : (
+            <Link to="/login" className="signin-btn">Sign in</Link>
+          )}
         </div>
       </div>
     </header>

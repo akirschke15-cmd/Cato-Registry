@@ -1,19 +1,25 @@
 import { useState, type MouseEvent } from "react";
+import { recordInstall } from "../lib/queries";
 import { useToast } from "./Toast";
 
 interface CmdProps {
   cmd: string;
   block?: boolean;
+  trackSlug?: string;
+  trackMethod?: string;
 }
 
-export function Cmd({ cmd, block }: CmdProps) {
+export function Cmd({ cmd, block, trackSlug, trackMethod }: CmdProps) {
   const [copied, setCopied] = useState(false);
   const push = useToast();
-  const onCopy = (e: MouseEvent) => {
+  const onCopy = async (e: MouseEvent) => {
     e.stopPropagation();
     navigator.clipboard.writeText(cmd).catch(() => {});
     setCopied(true);
     push("Copied install command");
+    if (trackSlug && trackMethod) {
+      try { await recordInstall(trackSlug, trackMethod); } catch { /* swallow */ }
+    }
     setTimeout(() => setCopied(false), 1500);
   };
 

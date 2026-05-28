@@ -1,62 +1,50 @@
 import logging
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from pythonjsonlogger.json import JsonFormatter
+from slowapi.errors import RateLimitExceeded
 
-from app.api.router import api_router
-from app.config import settings, validate_production_settings
-from app.middleware.auth import JWTCookieMiddleware
+from app.config import get_settings
+from app.errors import install_handlers
+from app.middleware import request_id_middleware
+from app.rate_limit import limiter, rate_limit_exceeded_handler
+from app.routers import assets as assets_router
+from app.routers import auth, authors, health, installs, meta, stats, tags
 
-logging.basicConfig(
-    level=getattr(logging, settings.LOG_LEVEL),
-    format="%(asctime)s %(levelname)s %(name)s %(message)s",
-)
-logger = logging.getLogger(__name__)
+
+def _configure_logging() -> None:
+    handler = logging.StreamHandler()
+    handler.setFormatter(JsonFormatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    root = logging.getLogger()
+    if not root.handlers:
+        root.addHandler(handler)
+    root.setLevel(logging.INFO)
 
 
 def create_app() -> FastAPI:
-    """Create and configure the FastAPI application."""
-    validate_production_settings()
-
-    app = FastAPI(
-        title=settings.PROJECT_NAME,
-        # H-01: Only expose OpenAPI docs in DEBUG mode
-        openapi_url=f"{settings.API_V1_PREFIX}/openapi.json" if settings.DEBUG else None,
-        docs_url=f"{settings.API_V1_PREFIX}/docs" if settings.DEBUG else None,
-        redoc_url=f"{settings.API_V1_PREFIX}/redoc" if settings.DEBUG else None,
-    )
-
-    # H-03/H-04: CORS origins from config, restricted methods/headers
-    cors_origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
+    _configure_logging()
+    settings = get_settings()
+    app = FastAPI(title="CATO Asset Registry", version=settings.version)
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)  # type: ignore[arg-type]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=cors_origins,
+        allow_origins=settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Authorization", "X-Requested-With"],
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
-    app.add_middleware(JWTCookieMiddleware)
-
-    # L-04: Security response headers
-    @app.middleware("http")
-    async def add_security_headers(request: Request, call_next: object) -> Response:
-        response = await call_next(request)  # type: ignore[call-arg]
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["X-XSS-Protection"] = "1; mode=block"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        if not settings.DEBUG:
-            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-            response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"
-        return response
-
-    app.include_router(api_router, prefix=settings.API_V1_PREFIX)
-
-    @app.get("/health")
-    async def health_check() -> dict[str, str]:
-        return {"status": "healthy"}
-
-    logger.info("Waypoint Visibility Dashboard started")
+    app.middleware("http")(request_id_middleware)
+    install_handlers(app)
+    app.include_router(health.router, prefix="/api")
+    app.include_router(auth.router, prefix="/api")
+    app.include_router(assets_router.router, prefix="/api")
+    app.include_router(authors.router, prefix="/api")
+    app.include_router(installs.router, prefix="/api")
+    app.include_router(meta.router, prefix="/api")
+    app.include_router(stats.router, prefix="/api")
+    app.include_router(tags.router, prefix="/api")
     return app
 
 

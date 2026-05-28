@@ -1,11 +1,15 @@
+import { formatDistanceToNow, parseISO } from "date-fns";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Cmd, renderMd } from "../components/Cmd";
+import { ErrorState } from "../components/ErrorState";
 import { Icon } from "../components/Icon";
+import { LoadingState } from "../components/LoadingState";
 import { TypeMono } from "../components/TypeMono";
 import { useToast } from "../components/Toast";
-import { ASSETS, CATEGORIES, TAG_COUNTS, TYPES } from "../data/registry";
-import type { Asset } from "../data/types";
+import { CATEGORIES, TYPES } from "../data/lookups";
+import type { BackendAsset, Install } from "../data/types";
+import { useAsset } from "../lib/queries";
 
 interface DrawerTab {
   key: string;
@@ -13,10 +17,12 @@ interface DrawerTab {
   render: () => ReactNode;
 }
 
-function buildTabs(asset: Asset): DrawerTab[] {
-  const i = asset.install;
+function buildTabs(asset: BackendAsset): DrawerTab[] {
+  // The install field comes from the API as a plain object — cast to Install for tab logic.
+  const i = asset.install as Install;
   const out: DrawerTab[] = [];
   const t = asset.type;
+  const { slug } = asset;
 
   if (["skill", "subagent", "slash", "hook", "plugin"].includes(t) && i.cli) {
     out.push({
@@ -29,7 +35,7 @@ function buildTabs(asset: Asset): DrawerTab[] {
             Run this in any terminal where Claude Code is installed. It will register{" "}
             {asset.title} in your global config.
           </p>
-          <Cmd cmd={i.cli!.cmd} />
+          <Cmd cmd={i.cli!.cmd} trackSlug={slug} trackMethod="cli" />
           {i.cli!.note && (
             <p className="muted" style={{ marginTop: 10, fontSize: 13 }}>
               {i.cli!.note}
@@ -49,7 +55,7 @@ function buildTabs(asset: Asset): DrawerTab[] {
       render: () => (
         <div>
           <h4>Install path</h4>
-          <Cmd cmd={i.manual!.path} />
+          <Cmd cmd={i.manual!.path} trackSlug={slug} trackMethod="manual" />
           <h4>Steps</h4>
           <ol>
             {i.manual!.steps.map((s, idx) => (
@@ -87,7 +93,7 @@ function buildTabs(asset: Asset): DrawerTab[] {
             </code>
             :
           </p>
-          <Cmd cmd={i.mcp_json!} block />
+          <Cmd cmd={i.mcp_json!} block trackSlug={slug} trackMethod="mcp_json" />
           <p className="muted" style={{ marginTop: 10, fontSize: 13 }}>
             Replace any placeholder env values before restarting Claude Code.
           </p>
@@ -103,7 +109,7 @@ function buildTabs(asset: Asset): DrawerTab[] {
       render: () => (
         <div>
           <h4>Install the server locally</h4>
-          <Cmd cmd={i.local!.cmd} />
+          <Cmd cmd={i.local!.cmd} trackSlug={slug} trackMethod="local" />
           <p className="muted" style={{ marginTop: 10, fontSize: 13 }}>
             Use this when you'd rather pin a local copy than fetch via uvx/npx at every launch.
           </p>
@@ -119,7 +125,7 @@ function buildTabs(asset: Asset): DrawerTab[] {
       render: () => (
         <div>
           <h4>{i.pip!.cmd.startsWith("pip") ? "Pip install" : "Install"}</h4>
-          <Cmd cmd={i.pip!.cmd} />
+          <Cmd cmd={i.pip!.cmd} trackSlug={slug} trackMethod="pip" />
           <p className="muted" style={{ marginTop: 10, fontSize: 13 }}>
             Available on the CATO internal PyPI mirror. Confirm your pip is configured for it.
           </p>
@@ -138,7 +144,7 @@ function buildTabs(asset: Asset): DrawerTab[] {
       render: () => (
         <div>
           <h4>Clone the repository</h4>
-          <Cmd cmd={i.source!.cmd} />
+          <Cmd cmd={i.source!.cmd} trackSlug={slug} trackMethod="source" />
           <p className="muted" style={{ marginTop: 10, fontSize: 13 }}>
             For development, or if you'd rather pin to a specific commit.
           </p>
@@ -158,7 +164,7 @@ function buildTabs(asset: Asset): DrawerTab[] {
       render: () => (
         <div>
           <h4>Internal URL</h4>
-          <Cmd cmd={i.url!} />
+          <Cmd cmd={i.url!} trackSlug={slug} trackMethod="open" />
           <p className="muted" style={{ marginTop: 10, fontSize: 13 }}>
             VPN or office network required. Auth via CATO SSO.
           </p>
@@ -183,7 +189,7 @@ function buildTabs(asset: Asset): DrawerTab[] {
       render: () => (
         <div>
           <h4>Where the doc lives</h4>
-          <Cmd cmd={i.url!} />
+          <Cmd cmd={i.url!} trackSlug={slug} trackMethod="open-doc" />
           <a
             className="btn btn-primary"
             href={i.url!}
@@ -213,11 +219,11 @@ function buildTabs(asset: Asset): DrawerTab[] {
       render: () => (
         <div>
           <h4>S3 location</h4>
-          <Cmd cmd={i.url!} />
+          <Cmd cmd={i.url!} trackSlug={slug} trackMethod="s3" />
           {i.source && (
             <>
               <h4 style={{ marginTop: 24 }}>Sync locally</h4>
-              <Cmd cmd={i.source.cmd} />
+              <Cmd cmd={i.source.cmd} trackSlug={slug} trackMethod="source" />
             </>
           )}
         </div>
@@ -233,7 +239,11 @@ function buildTabs(asset: Asset): DrawerTab[] {
       render: () => (
         <div>
           <h4>Clone the source</h4>
-          <Cmd cmd={`git clone https://github.com/${asset.github}.git`} />
+          <Cmd
+            cmd={`git clone https://github.com/${asset.github}.git`}
+            trackSlug={slug}
+            trackMethod="git"
+          />
           <h4>Or download a zip</h4>
           <a
             className="btn btn-ghost"
@@ -251,9 +261,10 @@ function buildTabs(asset: Asset): DrawerTab[] {
   return out;
 }
 
-function PromptTab({ asset }: { asset: Asset }) {
-  const tmpl = asset.install.prompt_template || "";
-  const vars = asset.install.variables || [];
+function PromptTab({ asset }: { asset: BackendAsset }) {
+  const i = asset.install as Install;
+  const tmpl = i.prompt_template || "";
+  const vars = i.variables || [];
   const [vals, setVals] = useState<Record<string, string>>(() =>
     Object.fromEntries(vars.map((v) => [v.name, v.default])),
   );
@@ -298,12 +309,12 @@ function PromptTab({ asset }: { asset: Asset }) {
         ))}
       </div>
       <h4>Rendered prompt</h4>
-      <Cmd cmd={filled} block />
+      <Cmd cmd={filled} block trackSlug={asset.slug} trackMethod="prompt" />
     </div>
   );
 }
 
-function InstallDrawer({ asset, onClose }: { asset: Asset; onClose: () => void }) {
+function InstallDrawer({ asset, onClose }: { asset: BackendAsset; onClose: () => void }) {
   const tabs = useMemo(() => buildTabs(asset), [asset]);
   const [active, setActive] = useState(tabs[0]?.key);
   const push = useToast();
@@ -383,10 +394,15 @@ function InstallDrawer({ asset, onClose }: { asset: Asset; onClose: () => void }
 
 export function AssetDetail() {
   const { slug = "" } = useParams<{ slug: string }>();
-  const asset = useMemo(() => ASSETS.find((a) => a.slug === slug), [slug]);
+  const { data: asset, isLoading, isError, error } = useAsset(slug);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const push = useToast();
 
+  if (isLoading) return <LoadingState label="Loading asset…" />;
+  if (isError) {
+    const msg = error instanceof Error ? error.message : "Unknown error";
+    return <ErrorState message={msg} />;
+  }
   if (!asset) {
     return (
       <div className="container" style={{ padding: "120px 0", textAlign: "center" }}>
@@ -405,22 +421,24 @@ export function AssetDetail() {
   }
 
   const t = TYPES[asset.type];
-  const related = (asset.related || [])
-    .map((s) => ASSETS.find((a) => a.slug === s))
-    .filter((a): a is Asset => Boolean(a));
+  const i = asset.install as Install;
+  const updatedLabel = formatDistanceToNow(parseISO(asset.updated_at), { addSuffix: true });
 
   const quickCmd =
-    asset.install.cli?.cmd ||
-    asset.install.pip?.cmd ||
-    asset.install.source?.cmd ||
-    asset.install.local?.cmd ||
-    asset.install.url ||
-    `git clone https://github.com/${asset.github}.git`;
+    i.cli?.cmd ||
+    i.pip?.cmd ||
+    i.source?.cmd ||
+    i.local?.cmd ||
+    i.url ||
+    (asset.github ? `git clone https://github.com/${asset.github}.git` : asset.slug);
 
   const sparkMax = Math.max(...asset.sparkline);
-  const trendPct = Math.round(
-    (asset.sparkline[asset.sparkline.length - 1] / asset.sparkline[0] - 1) * 100,
-  );
+  const trendPct =
+    asset.sparkline.length > 1
+      ? Math.round(
+          (asset.sparkline[asset.sparkline.length - 1] / asset.sparkline[0] - 1) * 100,
+        )
+      : 0;
 
   return (
     <div className="container" style={{ marginBottom: 60 }}>
@@ -448,7 +466,18 @@ export function AssetDetail() {
                 <h1>{asset.title}</h1>
               </div>
             </div>
-            <p className="summary">{asset.summary}</p>
+            <p className="summary">
+              {asset.ai_summary ? (
+                <span>
+                  <span aria-hidden="true" style={{ color: "var(--gold-2)", marginRight: 4 }}>
+                    ✦
+                  </span>
+                  {asset.ai_summary}
+                </span>
+              ) : (
+                asset.summary
+              )}
+            </p>
 
             <div className="meta-row">
               <span className="author">
@@ -461,7 +490,7 @@ export function AssetDetail() {
                 </Link>
               </span>
               <span style={{ color: "var(--ink-5)" }}>·</span>
-              <span>Updated {asset.updated}</span>
+              <span>Updated {updatedLabel}</span>
               <span style={{ color: "var(--ink-5)" }}>·</span>
               <span>{asset.size}</span>
               <span style={{ color: "var(--ink-5)" }}>·</span>
@@ -508,7 +537,7 @@ export function AssetDetail() {
           <div className="side-card">
             <h4>Install at a glance</h4>
             <div className="body">
-              <Cmd cmd={quickCmd} />
+              <Cmd cmd={quickCmd} trackSlug={asset.slug} trackMethod="quick" />
               <button
                 className="btn btn-primary"
                 style={{ width: "100%", marginTop: 12, justifyContent: "center" }}
@@ -541,7 +570,7 @@ export function AssetDetail() {
                 </div>
                 <div>
                   <div className="k">Updated</div>
-                  <div className="v">{asset.updated}</div>
+                  <div className="v">{updatedLabel}</div>
                 </div>
                 <div>
                   <div className="k">Source</div>
@@ -625,28 +654,10 @@ export function AssetDetail() {
               {asset.tags.map((tg) => (
                 <Link key={tg} className="tag" to={`/catalog?tag=${tg}`}>
                   {tg}
-                  <span className="count">{TAG_COUNTS[tg] || 1}</span>
                 </Link>
               ))}
             </div>
           </div>
-
-          {related.length > 0 && (
-            <div className="side-card">
-              <h4>Related assets</h4>
-              <div className="body">
-                {related.map((r) => (
-                  <Link key={r.slug} className="related-card" to={`/asset/${r.slug}`}>
-                    <TypeMono type={r.type} size="sm" />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="rt">{r.title}</div>
-                      <div className="rs">{r.summary}</div>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
         </aside>
       </div>
 

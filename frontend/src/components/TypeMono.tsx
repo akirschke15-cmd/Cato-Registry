@@ -1,4 +1,4 @@
-import { TYPES } from "../data/registry";
+import { TYPES } from "../data/lookups";
 import type { AssetType } from "../data/types";
 
 interface TypeMonoProps {

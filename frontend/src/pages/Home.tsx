@@ -1,10 +1,13 @@
-import { useMemo, useRef, type FormEvent } from "react";
+import { useRef, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AssetCard } from "../components/AssetCard";
+import { ErrorState } from "../components/ErrorState";
 import { Icon } from "../components/Icon";
+import { LoadingState } from "../components/LoadingState";
 import { TypeMono } from "../components/TypeMono";
-import { ASSETS, TOP_TAGS, TYPES } from "../data/registry";
-import type { Asset, AssetType } from "../data/types";
+import { TYPES } from "../data/lookups";
+import type { AssetType, BackendAssetSummary } from "../data/types";
+import { useAssets, useHomeStats } from "../lib/queries";
 
 export function Home() {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -15,29 +18,27 @@ export function Home() {
     navigate("/catalog" + (q ? `?q=${encodeURIComponent(q)}` : ""));
   };
 
-  const assets = ASSETS;
-  const featured = assets.filter((a) => a.featured).slice(0, 4);
-  const recent = [...assets]
-    .sort((a, b) => b.updated_iso.localeCompare(a.updated_iso))
-    .slice(0, 8);
+  const { data: stats, isLoading: statsLoading, isError: statsError, error: statsErr } = useHomeStats();
+  // Fetch all assets (up to 100) to compute per-type counts for browse blocks
+  const { data: allAssetsPage } = useAssets({ limit: 100 });
+  const allAssets = allAssetsPage?.items ?? [];
+
   const ccTypes: AssetType[] = ["skill", "subagent", "mcp", "slash", "hook", "plugin"];
   const itTypes: AssetType[] = ["script", "library", "webapp", "prompt", "workflow", "dataset"];
 
-  const countBy = (filter: (a: Asset) => boolean): number => assets.filter(filter).length;
-  const totalInstalls30 = assets.reduce((s, a) => s + a.installs30, 0);
-  const publishers = new Set(assets.map((a) => a.author.handle)).size;
+  const countBy = (filter: (a: BackendAssetSummary) => boolean): number =>
+    allAssets.filter(filter).length;
 
-  const topContributors = useMemo(() => {
-    const m = new Map<string, { author: Asset["author"]; count: number; installs: number }>();
-    for (const a of assets) {
-      const key = a.author.handle;
-      if (!m.has(key)) m.set(key, { author: a.author, count: 0, installs: 0 });
-      const e = m.get(key)!;
-      e.count++;
-      e.installs += a.installsAll;
-    }
-    return [...m.values()].sort((a, b) => b.installs - a.installs).slice(0, 6);
-  }, [assets]);
+  if (statsLoading) return <LoadingState label="Loading registry overview…" />;
+  if (statsError) {
+    const msg = statsErr instanceof Error ? statsErr.message : "Unknown error";
+    return <ErrorState message={msg} />;
+  }
+
+  const featured = stats?.featured ?? [];
+  const recent = stats?.recent ?? [];
+  const totals = stats?.totals;
+  const topContributors = stats?.top_contributors ?? [];
 
   return (
     <div>
@@ -95,22 +96,22 @@ export function Home() {
       <div className="container" style={{ marginTop: 48 }}>
         <div className="stat-strip">
           <div className="stat">
-            <div className="num">{assets.length}</div>
+            <div className="num">{totals?.assets ?? "—"}</div>
             <div className="label">Assets in registry</div>
             <div className="delta">↑ 4 this week</div>
           </div>
           <div className="stat">
-            <div className="num">{publishers}</div>
+            <div className="num">{totals?.publishers ?? "—"}</div>
             <div className="label">Active publishers</div>
             <div className="delta">↑ 2 this month</div>
           </div>
           <div className="stat">
-            <div className="num">{totalInstalls30.toLocaleString()}</div>
+            <div className="num">{totals?.installs30?.toLocaleString() ?? "—"}</div>
             <div className="label">Installs · last 30 days</div>
             <div className="delta">↑ 18% vs prior period</div>
           </div>
           <div className="stat">
-            <div className="num">{TOP_TAGS.length}</div>
+            <div className="num">{totals?.tag_count ?? "—"}</div>
             <div className="label">Active tags</div>
             <div className="delta muted">12 most-used shown below</div>
           </div>
@@ -222,12 +223,12 @@ export function Home() {
           </div>
         </div>
         <div className="contrib-row">
-          {topContributors.map(({ author, count, installs }) => (
+          {topContributors.map(({ author, asset_count, installs_all }) => (
             <Link
               key={author.handle}
               className="contrib"
               to={`/profile/${author.handle}`}
-              title={`${count} assets · ${installs.toLocaleString()} installs`}
+              title={`${asset_count} assets · ${installs_all.toLocaleString()} installs`}
             >
               <span className="av-lg" style={{ background: author.color }}>
                 {author.av}
@@ -235,7 +236,8 @@ export function Home() {
               <div className="name">{author.name}</div>
               <div className="role">{author.role}</div>
               <div className="ct">
-                {count} {count === 1 ? "asset" : "assets"} · {installs.toLocaleString()} installs
+                {asset_count} {asset_count === 1 ? "asset" : "assets"} ·{" "}
+                {installs_all.toLocaleString()} installs
               </div>
             </Link>
           ))}

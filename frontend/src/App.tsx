@@ -5,7 +5,11 @@ import { Header } from "./components/Header";
 import { ToastHost } from "./components/Toast";
 import { AssetDetail } from "./pages/AssetDetail";
 import { Catalog } from "./pages/Catalog";
+import { Dashboard } from "./pages/Dashboard";
 import { Home } from "./pages/Home";
+import { Login } from "./pages/Login";
+import { MyAssets } from "./pages/MyAssets";
+import { Publish } from "./pages/Publish";
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -50,6 +54,10 @@ export default function App() {
           <Route path="/catalog" element={<Catalog />} />
           <Route path="/asset/:slug" element={<AssetDetail />} />
           <Route path="/tag/:tag" element={<TagRedirect />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/publish" element={<Publish />} />
+          <Route path="/my-assets" element={<MyAssets />} />
+          <Route path="/dashboard" element={<Dashboard />} />
           <Route path="*" element={<ComingNext />} />
         </Routes>
       </main>
